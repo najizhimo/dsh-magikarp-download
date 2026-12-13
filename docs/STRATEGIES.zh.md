@@ -10,7 +10,7 @@
 
 ## 1. 它解决什么问题
 
-“连接数开多少”不是全局偏好，而是**站点特性**：EX/H@H 实测 10 个并发分段最优（5→10 约 +25%，16 无收益）；普通镜像 16 连接能跑满；
+“连接数开多少”不是全局偏好，而是**站点特性**：有的站并发高了会拒绝，有的镜像 16 连接能跑满；
 某些站要 UA/Referer 才给下载；一次性归档链接一旦失败就作废，不能重试、更不能换出口。
 所以每个域名可以带一套自己的参数，作业提交时还能再覆盖单项。
 
@@ -41,17 +41,17 @@
   },
   "hosts": [
     {
-      "match": "hath.network",  // 域名后缀，小写，不带协议/路径/端口
-      "label": "EX / H@H",
-      "connections": 10,
+      "match": "files.example.com", // 域名后缀，小写，不带协议/路径/端口
+      "label": "示例站点",
+      "connections": 8,
       "minConnections": 2,
       "proxy": "fixed",
-      "slowThresholdKbps": 200,
-      "slowGraceSec": 90,
+      "slowThresholdKbps": 100,
+      "slowGraceSec": 60,
       "maxAttempts": 1,         // 一次性链接：不重试
       "maxMinutes": 10,
-      "referer": "https://exhentai.org/",
-      "note": "实测 10 连接最优（5→10 约 +25%，16 无收益）"
+      "referer": "https://example.com/",
+      "note": "示例：按自己实测的连接数与慢速阈值填写"
     }
   ]
 }
@@ -59,7 +59,7 @@
 
 | 字段 | 类型 / 取值 | 边界 | 含义 |
 |---|---|---|---|
-| `match` | 字符串，`^[a-z0-9.-]+$` | 必填、不得重复 | 域名后缀；`a.b.hath.network` 也能命中 `hath.network` |
+| `match` | 字符串，`^[a-z0-9.-]+$` | 必填、不得重复 | 域名后缀；`a.b.example.com` 也能命中 `example.com` |
 | `label` | 字符串 | — | 给自己看的名字，界面上显示 |
 | `connections` | 整数 | 1–32 | 并行分段数。**站点能承受多少就写多少，不要凭感觉往高写** |
 | `minConnections` | 整数 | 1–16，且 ≤ `connections` | 自动降并发时的下限 |
@@ -74,8 +74,8 @@
 
 **不会进策略的字段**
 
-- `userAgent`：策略里可写，但通常留空，让任务参数带（不同站甚至不同画廊要求不同）。
-- `cookie`：**不写进 strategies.json**，也不建议写进 `jobs.json`。当前由调用方按任务传入（EX 技能从页面取），
+- `userAgent`：策略里可写，但通常留空，让任务参数带（不同站点、不同任务要求不同）。
+- `cookie`：**不写进 strategies.json**，也不建议写进 `jobs.json`。当前由调用方按任务传入，
   后续会改成 `cookieRef` + DSH `credentials` 服务。
 - 输出路径、文件名：属于任务，不属于站点。
 
@@ -85,12 +85,12 @@
 
 1. 取 URL 的 hostname，转小写。
 2. 与 `hosts[].match` 比较：**完全相同，或以 `.match` 结尾**。
-3. 多条命中时取 **match 最长**的那条（`x.hath.network` → 命中 `hath.network`，不是 `network`）。
+3. 多条命中时取 **match 最长**的那条（`x.files.example.com` → 命中 `files.example.com`，不是 `example.com`）。
 4. 都不中 → `default`。
 
 所以：
 
-- 写 `hath.network` 就能覆盖 `abc.def.hath.network`，不必逐个主机列。
+- 写 `example.com` 就能覆盖 `abc.def.example.com`，不必逐个主机列。
 - 不支持通配符、正则、端口、路径；写了会被 `POST /strategies` 拒绝（`域名不合法` / `域名重复`）。
 
 ---
@@ -99,14 +99,14 @@
 
 | 值 | 行为 | 什么时候用 |
 |---|---|---|
-| `direct` | 永远 `-NoProxy` | 直连稳定的镜像（intel 等） |
-| `fixed` | 永远走 `proxyUrl`（默认 `http://127.0.0.1:7890`） | 站点对直连不稳、必须固定出口（EX/H@H） |
+| `direct` | 永远 `-NoProxy` | 直连稳定的镜像 |
+| `fixed` | 永远走 `proxyUrl`（默认 `http://127.0.0.1:7890`） | 站点对直连不稳、必须固定出口 |
 | `auto` | **第一次尝试直连，失败或慢速被中止后，第二次起改走代理** | 不知道站点脾气的默认值 |
 
 ⚠️ `auto` 会换出口，所以**一次性链接（`singleShot`）绝对不能配 `auto`**：`singleShot` 时插件本身只跑一次、
 不会重试，但策略里也请显式写 `fixed` 或 `direct`，让读的人一眼知道这个站怎么出去的。
 
-⚠️ `fixed` 不等于“可以中途换节点”。EX 的 `/archive/` 链接按 IP 计费，下载途中切节点 = 链接作废。
+⚠️ `fixed` 不等于“可以中途换节点”。一次性链接通常按 IP 计费，下载途中切节点 = 链接作废。
 插件的 `singleShot` 任务不会主动换出口；人工换节点请先取消任务。
 
 ---
@@ -119,13 +119,13 @@
 3. 在设置页表格「添加域名」→ 填域名/连接数/代理/备注 → 保存；或直接改 `strategies.json`。
 4. 跑一次真下载，看 `/state` 里这个任务显示的 `strategy` / `connections` / `proxyMode` 是否就是你要的。
 5. 用实测改数值：速度跑满且没被拒就把连接数往上加一档；被拒/超时/部分分片补不齐就往下调。
-6. 把结论写进 `note`（例如“实测 10 连接最优；16 无收益”），下一个人才不会重复试错。
+6. 把结论写进 `note`（例如“实测 8 连接稳定；16 被拒”），下一个人才不会重复试错。
 
 **一次性链接站点的固定写法**（`requiresReservation: true` 就是「这条规则由插件执行」，调用方不需要先 `acquire`）
 
 ```jsonc
-{ "match": "example-archive.test", "requiresReservation": true, "connections": 10, "proxy": "fixed",
-  "maxAttempts": 1, "maxMinutes": 10, "slowThresholdKbps": 200, "slowGraceSec": 90,
+{ "match": "example-archive.test", "requiresReservation": true, "connections": 8, "proxy": "fixed",
+  "maxAttempts": 1, "maxMinutes": 10, "slowThresholdKbps": 100, "slowGraceSec": 60,
   "note": "链接一次性/按 IP 计费：不重试、不换节点" }
 ```
 
@@ -134,7 +134,7 @@
 **普通镜像的固定写法**
 
 ```jsonc
-{ "match": "downloadmirror.intel.com", "connections": 16, "proxy": "auto",
+{ "match": "mirror.example.com", "connections": 16, "proxy": "auto",
   "maxAttempts": 3, "note": "支持 Range，多连接可跑满" }
 ```
 
@@ -149,7 +149,7 @@ curl.exe -s http://127.0.0.1:<端口>/dsh-magikarp-download/strategies
 # 2. 某个 URL 会命中哪条（看任务视图里的 strategy / connections / proxyMode）
 curl.exe -s -X POST http://127.0.0.1:<端口>/dsh-magikarp-download/jobs `
   -H 'content-type: application/json' `
-  --data-binary '{"url":"https://x.hath.network/archive/1/a.zip","label":"probe"}'
+  --data-binary '{"url":"https://x.example-archive.test/archive/1/a.zip","label":"probe"}'
 # 返回的 job.connections / job.proxyMode 就是合并后的结果；验完 DELETE 掉这条任务
 
 # 3. 写坏了的文件不会被采用：非法 JSON/越界数值会被 clamp 或整表拒绝
@@ -165,24 +165,24 @@ curl.exe -s -X POST http://127.0.0.1:<端口>/dsh-magikarp-download/jobs `
 
 | 坑 | 后果 | 正确做法 |
 |---|---|---|
-| 给 H@H 写 16 连接 | 没有额外收益，反而更容易被对端限速 | 10，实测最优（16 无收益） |
-| 因一个 1.3 GB 大合集报 zip 损坏就把连接数降回 5 | 慢一倍，且问题根源不是连接数 | 保持 10；损坏来自 H@H 的 200 错误页被当进度拼接，引擎已丢弃重下 |
-| 续传时拿回整包（200 而非 206） | 把 48 B～整包的错误页当进度追加，成品损坏 | 引擎已在追加前比对 `.resume` 与剩余字节，超长即丢弃重下；日志关键字「超过剩余」 |
+| 给限并发的站点写 16 连接 | 没有额外收益，反而更容易被对端限速或拒绝 | 用该站实测稳定的连接数 |
+| 因大文件损坏就把连接数大幅降回 | 慢一倍，且问题根源不一定是连接数 | 先看日志确认是否错误页被拼接，再决定是否降档 |
+| 续传时拿回整包（200 而非 206） | 把几十字节到整包的错误页当进度追加，成品损坏 | 引擎已在追加前比对 `.resume` 与剩余字节，超长即丢弃重下；日志关键字「超过剩余」 |
 | 把 `maxMinutes` 写成 0 却仍被 1 分钟杀掉 | 旧代码 `Math.max(1, …)` 会把 0 夹成 1 | 已修；改完确认 `/state.config` 与日志里没有再出现 `超过 1 分钟` |
 | 一次性链接配 `maxAttempts: 3` | 链接作废后重试，白跑还多耗流量 | `maxAttempts: 1` + `singleShot` |
 | 一次性链接配 `proxy: "auto"` | 第二次尝试换出口，链接按 IP 计费直接失效 | `fixed` |
-| `slowThresholdKbps` 给小（如 20） | 正常慢 peer 被误杀 | 200 KB/s × 90s 是 EX 实测值；不熟就 100 × 60 |
+| `slowThresholdKbps` 给小（如 20） | 正常慢 peer 被误杀 | 从 100 KB/s × 60s 这类保守值开始，再按实测调 |
 | `slowThresholdKbps: 0` 当“更快” | 关掉两个看门狗：慢块不再重连、卡死只能等 `maxMinutes` | 只在信任的镜像上关 |
 | 把 cookie 写进 `strategies.json` | 明文长期驻留，换账号后失效还排查不到 | cookie 走任务参数（未来 `cookieRef`） |
-| 用 `*.hath.network` 想匹配子域 | 不是通配符语法，会被拒 | 直接写 `hath.network`（后缀匹配） |
+| 用 `*.example.com` 想匹配子域 | 不是通配符语法，会被拒 | 直接写 `example.com`（后缀匹配） |
 | 手改完不验证就批量跑 | 命中错误的策略，速度或成功率崩 | 先单条 `POST /jobs` 看 `strategy` 字段 |
-| 同一 peer 上堆 4 个任务（4×10 连接） | 周期性收到 48 B 拒绝页、chunk 反复重试，速度抖动 | 跨任务并发按 peer 限 3 个；拒绝页会被引擎丢弃重下，不会报 job 失败 |
+| 同一 peer 上堆太多任务 | 周期性收到几十字节的错误页、chunk 反复重试，速度抖动 | 跨任务并发按 peer 限流；错误页会被引擎丢弃重下，不会报 job 失败 |
 
 ---
 
 ## 8. 与其它配置的边界
 
-- **全局并发**（`maxConcurrent`，1–16，默认 8）与策略无关：策略只管“一条任务内部怎么拉”。批量同时下多少、怎么避开 48 B 拒绝，属于调用方编排与实测调参，不在策略表里。
+- **全局并发**（`maxConcurrent`，1–16，默认 8）与策略无关：策略只管“一条任务内部怎么拉”。批量同时下多少、怎么避开站点错误页，属于调用方编排与实测调参，不在策略表里。
 - **默认连接数**（设置页 `connections`）只在策略没写时才用；写了就不看它。
 - **引擎与分块大小**（`engine` / `chunkMb`）是全局设置，不按域名配；单次任务可用 `engine` / `chunkMb` 覆盖（走 HTTP `POST /jobs` 的任务 spec，`download_submit` 工具暂未暴露这两个参数）。
 - **`auto` 的出口地址**来自设置页 `proxyUrl`，不是策略字段。

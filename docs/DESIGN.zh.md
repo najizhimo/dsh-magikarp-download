@@ -1,6 +1,6 @@
 # 设计：把 DSH 侧下载能力收进 dsh-magikarp-download（鲤鱼王）
 
-状态：**v3.0.2 — P0–P2、动态分块引擎、DSH 0.3.0 兼容与依赖收拢已实现并验收（2026-12-13）**；P3（外部编排技能迁移）暂缓，不在近期范围。§1–§13 保留 2026-11-28 的设计与分期，其中已明显过时的事实按现状修订；实现现状见 §14，v3.0 的引擎改动见 §16，0.3.0 兼容与打包见 §17。
+状态：**v3.0.3 — P0–P2、动态分块引擎、DSH 0.3.0 兼容与依赖收拢已实现并验收（2026-12-13）**；P3（外部编排技能迁移）暂缓，不在近期范围。§1–§13 保留 2026-11-28 的设计与分期，其中已明显过时的事实按现状修订；实现现状见 §14，v3.0 的引擎改动见 §16，0.3.0 兼容与打包见 §17。
 
 ---
 
@@ -11,7 +11,7 @@
 
 **做**：任务队列、并发调度、进程托管、状态机、日志、取消/重试、多任务展示、配置页、给 agent 的下载工具/命令。
 
-**不做**：不替换 `curl.exe`（只是把分块调度搬进插件）；**不做整包断点续传/暂停恢复**（EX/H@H 这类站点不给整包续传，做了也用不上；v3.0 只有单块内的断点续传，见 §16）；
+**不做**：不替换 `curl.exe`（只是把分块调度搬进插件）；**不做整包断点续传/暂停恢复**（部分站点不给整包续传，做了也用不上；v3.0 只有单块内的断点续传，见 §16）；
 不做网页抓取（`webget` 是 fetch 语义，不进来）；不改 DSH 安装目录；
 不写受保护目录（如系统备份、设备同步目录）；不做浏览器下载接管（DSH 页面没有下载流）。
 
@@ -138,8 +138,8 @@ running ──用户取消──▶ canceled（杀进程树，留日志）
 
 ## 5.1 按域名的下载策略（本次定稿的核心功能）
 
-“连接数开多少”从来不是全局最优，而是**站点特性**：EX/H@H 实测 10 连接最优（5→10 约 +25%，16 无收益），
-普通镜像 16 连接能跑满，某些站还要 UA/Referer 才给下载。所以策略是“域名 → 一组参数”，而不是一个全局常量。
+“连接数开多少”从来不是全局最优，而是**站点特性**：有的站并发高了会拒绝，有的站 16 连接能跑满，
+还有的站要求 UA/Referer 才给下载。所以策略是“域名 → 一组参数”，而不是一个全局常量。
 
 ```jsonc
 // %LOCALAPPDATA%\dsh\dsh-magikarp-download\strategies.json
@@ -153,19 +153,15 @@ running ──用户取消──▶ canceled（杀进程树，留日志）
   },
   "hosts": [
     {
-      "match": "hath.network",            // 后缀匹配，x.y.hath.network 也命中
-      "label": "EX / H@H",
+      "match": "files.example.com",       // 后缀匹配，a.b.files.example.com 也命中
+      "label": "示例站点",
       "requiresReservation": true,        // 一次性链接：立即执行、不排队、不重试
-      "connections": 10, "minConnections": 2,
+      "connections": 8, "minConnections": 2,
       "proxy": "fixed",
-      "referer": "https://exhentai.org/",
-      "slowThresholdKbps": 200, "slowGraceSec": 90,
+      "referer": "https://example.com/",
+      "slowThresholdKbps": 100, "slowGraceSec": 60,
       "maxAttempts": 1, "maxMinutes": 0,
-      "note": "实测 10 连接最优（5→10 约 +25%，16 无收益）；一次性链接，失败不重下、不换节点"
-    },
-    {
-      "match": "downloadmirror.intel.com",
-      "connections": 16, "proxy": "auto"
+      "note": "示例：按自己实测的连接数与慢速阈值填写"
     }
   ]
 }
@@ -173,12 +169,12 @@ running ──用户取消──▶ canceled（杀进程树，留日志）
 
 规则：
 
-- **匹配**：域名后缀最长者胜（`a.b.hath.network` 命中 `hath.network` 而不是 `network` 的兜底），都不中就用 `default`。
+- **匹配**：域名后缀最长者胜（`a.b.example.com` 命中 `example.com` 而不是 `com` 的兜底），都不中就用 `default`。
 - **覆盖**：显式提交任务时，`spec` 里的单项覆盖策略（比如临时把某个任务降到 2 连接）。
-- **留痕**：`/state` 的每个任务带 `strategy` / `connections` / `proxyMode`（由 URL 现算），排查时能看出命中了哪条、为什么是 10 个连接。
+- **留痕**：`/state` 的每个任务带 `strategy` / `connections` / `proxyMode`（由 URL 现算），排查时能看出命中了哪条、为什么是这个连接数。
 - **头信息**：`referer` 可以写在策略里，任务参数优先；**User-Agent 目前只能按任务传**（策略加载器会丢弃该字段）。
 - **Cookie**：当前按任务传 `cookie` 参数，会落在 `jobs.json` 的 `spec.cookie` 里；`cookieRef` + DSH `credentials` 未实现。
-- **实测回填**：每个 host 记最近 N 次结果（连接数、平均速度、退出码），设置页显示“10 连接 25–40 MB/s；16 连接被拒”
+- **实测回填**：每个 host 记最近 N 次结果（连接数、平均速度、退出码），设置页显示“N 连接、平均 X MB/s、最近退出码”
   这类事实，供人选连接数用；**不自动改策略**（避免一次网络抖动就改坏已验证的最优解）。
 - **单个任务不设限**：并发闸门仍然是全局的（默认 8 个任务同时跑，上限 16），域名策略只管“这一条任务内部怎么拉”。
 
@@ -302,10 +298,10 @@ running ──用户取消──▶ canceled（杀进程树，留日志）
 |---|---|---|---|
 | P0 ✅ | 多任务聚合：`jobs[]`、footer `+N`、浮层列表 | 0.5 天 | 桩测：多任务取最慢 + `+N` |
 | P1 ✅ | 内建队列 + 进程托管 + 取消/重试 + 日志 + 状态机 + 状态目录收进插件 + Settings 页 | 2 天 | 真下 1 个文件跑通；取消实测：16 个 curl 全灭、状态 canceled；队列/重试/占位桩测全绿 |
-| P2 ✅ | Tools（submit/status/cancel/**acquire**）+ **域名策略表**（EX 特例 + 实测回填）+ `singleShot`/`expectBytes` + 预约位 TTL | 2 天 | 工具直接入队并跑完 359,995 B；`hath.network` 命中 10 连接/固定代理；占位满员时拒绝、TTL 过期自动释放。`/dl` 命令与 WS 推送未做（改 1s 轮询） |
+| P2 ✅ | Tools（submit/status/cancel/**acquire**）+ **域名策略表**（站点特例 + 实测回填）+ `singleShot`/`expectBytes` + 预约位 TTL | 2 天 | 工具直接入队并跑完小文件；示例站点命中预设连接数/代理；占位满员时拒绝、TTL 过期自动释放。`/dl` 命令与 WS 推送未做（改 1s 轮询） |
 | P3 ⏸ | 外部编排技能迁移（只产 URL 列表 → 提交队列） | 1 天 | 暂缓，不在近期范围；插件侧接口已就绪 |
 
-~~P4 整包断点续传~~ —— 不做整包暂停/恢复：EX/H@H 本身不支持跨请求续传。v3.0 只做到**分块级**续传（单块被掐断后从断点继续），见 §16；若以后要给“暂停/恢复”做整包语义，再单开一期。
+~~P4 整包断点续传~~ —— 不做整包暂停/恢复：部分站点本身不支持跨请求续传。v3.0 只做到**分块级**续传（单块被掐断后从断点继续），见 §16；若以后要给“暂停/恢复”做整包语义，再单开一期。
 
 ## 11. 风险
 
@@ -323,15 +319,15 @@ running ──用户取消──▶ canceled（杀进程树，留日志）
 3. **默认保存目录可配置**，默认仍是当前下载目录（`%USERPROFILE%\Downloads`）。
 4. **完成提示音复用 `dsh-turn-chime`**，设置页开关，**默认关**。
 5. **历史保留 3 天、条数不限**。
-6. **并发/连接数按域名策略走**：EX 的 10 连接是“已验证的特例”，不是全局默认；其它站点用 `default` 策略。
+6. **并发/连接数按域名策略走**：站点特例不是全局默认；未命中域名时用 `default` 策略。
 7. 界面形态：footer 一行 + 点开的浮层 + Settings「下载」页（不加侧边栏面板）。
 
 **待定（不影响开工，边做边定）**
 
-1. 域名策略表除了 `hath.network`（EX）和 `downloadmirror.intel.com`，还要预置哪些常用站点？
-2. EX 的 Cookie 由调用方按任务传 `cookie`（会落在 `jobs.json`）；`cookieRef` + DSH `credentials` 未实现，P3 再定。
+1. 是否随包预置常用站点策略？当前默认表为空，由用户自行添加。
+2. 需要登录的站点 Cookie 由调用方按任务传 `cookie`（会落在 `jobs.json`）；`cookieRef` + DSH `credentials` 未实现，P3 再定。
 3. 浮层要不要快捷键（例如 `Ctrl+Shift+D`）？
-4. 任务完成后要不要顺手做 sha 校验 / 按站点规则改名（EX 的 zip 名带随机串）？
+4. 任务完成后要不要顺手做 sha 校验 / 按站点规则改名？
 5. 全局并发默认 8（上限 16）；实测 8 已能满足批量下载，是否还需要更高留待实测。
 
 ---
@@ -371,10 +367,10 @@ download_cancel { jobId }                  → { ok, state, text }
 | 队列 + 状态机 + 并发闸门 | `src/host/service.js` | `tests/host-queue-test.mjs`（提交/推进/重试/取消/保留） |
 | 进程托管 + 进程树击杀 | `src/host/engine.js` | 真下载中取消：16 个 curl 全部消失，状态 `canceled` |
 | 每任务私有状态 | 同上 | fastdl 真跑一次：`jobs\<id>.attempt1.state.json` 生成、终态即删；chunk 用内存 `live` 表 |
-| 域名策略（最长后缀）+ 实测回填 | `src/host/strategies.js` | `hath.network` → 10 连接/固定代理/不重试；默认 → 16/auto |
+| 域名策略（最长后缀）+ 实测回填 | `src/host/strategies.js` | 示例站点 → 预设连接数/固定代理/不重试；默认 → 16/auto |
 | 占位（一次性链接不能排队） | `service.acquire/takeReservation` | 满员 `granted:false`；TTL 120s 过期自动释放；`requiresReservation` 自动占位 |
 | HTTP 接口 | `src/host/routes.js` | `POST /jobs` 真跑通；`/config` 走 `configEditor` 即时生效 |
-| 工具 | `src/host/tools.js` | `download_submit(wait)` 直接下完 359,995 B |
+| 工具 | `src/host/tools.js` | `download_submit(wait)` 直接下完小文件 |
 | footer 一行 + 多任务 `+N` + 完成闪示 | `client.js` | `tests/client-stub-test.mjs` |
 | 队列面板（浮层） | `client.js`（`shell.overlay`） | 桩测覆盖注册；交互需 F5 手验 |
 | 设置页（参数 + 策略表 + 实测） | `client.js`（`settings.section`） | 桩测覆盖渲染；保存走 HTTP |
@@ -417,14 +413,14 @@ download_cancel { jobId }                  → { ok, state, text }
 
 ## 16. v3.0：动态分块引擎（2026-12-02）
 
-**为什么换**：固定等长分段时，600 MB 画廊被切成 5 份后，慢 peer 独占 120 MB 的尾巴，整包速度被它拽到 0.1–0.3 MB/s。
-2026-11-28 实测 642.9 MB 的 `3797324` 卡在 73% 被人工取消。
+**为什么换**：固定等长分段时，大文件被切成少数几大段，慢 peer 独占整段尾巴，整包速度被它拖住；
+动态分块把慢连接的影响限制在单个小块内。
 
 **现在**（`src/host/chunk-engine.js`，默认 `config.engine = 'chunk'`）：
 
 - 8 MB 一块（`chunkMb` 可调），worker 数取 `connections`（上限 16），谁下完谁领下一块；只有最后一块可能拖尾，且最多一块。
 - 单块连续 15 秒低于 `slowThresholdKbps` → 掐掉该 curl，下一轮从 `.resume` 续传该块**剩余字节**，不重下整块。
-- 错误页防护：curl 退出 0 但字节数不符（H@H 的 48 B `You cannot have any more simultaneous downloads.` 一类 200 错误页）→ 丢弃该块重下，绝不拼进成品。
+- 错误页防护：curl 退出 0 但字节数不符（几十字节的 200 错误页）→ 丢弃该块重下，绝不拼进成品。
 - 续传越界守卫：服务器忽略 Range 回 200 整包、或 `.resume` 比剩余字节长 → 丢弃重下；part 超长同样丢弃。
 - 服务器明确忽略 Range（每块都拿回整包）→ 立即 `range-unsupported` 失败，不逐块重下整包。
 - 整包看门狗：5 秒窗口速度低于阈值持续 `slowGraceSec` → 退出码 5；只剩最后一块时宽限自动放宽到 ≥240 秒（最少 3 倍）。
@@ -432,9 +428,8 @@ download_cancel { jobId }                  → { ok, state, text }
 - 无 `content-length` → 退化为单流 curl，不假装分块。
 - 组装按块序写目标文件，写前逐块复核大小；组装后校验总字节与 `sha256`。
 
-**验收**（2026-11-28 / 12-02）：同一 643 MB 画廊 81 块 / 350 秒完成；
-`tests/chunk-engine-test.mjs` 用本地 Range 服务器验字节、sha、每请求带 Range、临时目录清理、忽略 Range 必失败、取消回传 `canceled`、慢速看门狗回传 5。
-真机近期：250–304 MB 的 H@H 画廊约 1 分钟；日志开头的 48 B 错误页会被逐块重试掉，不影响成品。
+**验收**：`tests/chunk-engine-test.mjs` 用本地 Range 服务器验字节、sha、每请求带 Range、临时目录清理、
+忽略 Range 必失败、取消回传 `canceled`、慢速看门狗回传 5；真机下载中错误页会被逐块重试掉，不影响成品。
 
 **回退**：`config.engine = 'fastdl'` 时走包内 `vendor/fastdl.ps1`（包内缺失才退回 `~\.dsh\scripts\fastdl.ps1`），退出码与进度接口不变。
 vendored copy 只调整了默认 `-StateFile` 路径与注释，下载逻辑未改。
@@ -447,7 +442,8 @@ vendored copy 只调整了默认 `-StateFile` 路径与注释，下载逻辑未�
 ## 17. DSH 0.3.0 兼容（2026-12-13）
 
 - **路由认证**：0.3.0-rc.1 起 `webServer.register` 默认 `auth: 'required'`；插件路由改为 `auth: 'anonymous'`，否则 `endpoint.json` 的外部脚本与文档里的 `curl` 全部 401。写操作仍由 `socket.remoteAddress` 回环检查保护。
-- **兼容声明**：`package.json` 增加 `"engines": { "dsh": "^0.3.0-rc.1" }`，版本升到 `3.0.2`。
+- **兼容声明**：`package.json` 增加 `"engines": { "dsh": "^0.3.0-rc.1" }`，版本升到 `3.0.3`。
 - **依赖收拢**：回退脚本内置为 `vendor/fastdl.ps1`（优先于 `~\.dsh\scripts\fastdl.ps1`）；PowerShell 解析顺序为 PS7 → PATH 中的 `pwsh` → Windows PowerShell 5.1。发布包不再包含 `tests/` 与内部并发调研文档。
+- **示例中性化**：默认策略表不再带具体站点；文档与界面提示不写具体站点、实验对象或站点特有术语。
 - **已核对无需改动**：React 19（只用 createElement/hooks）、list slot 行根（无直接子元素选择器）、Slot 标准 props（由运行时注入）、Client 模块 `meta`（可选）、`ctx.tools` 注册与 `configEditor`/`ctx.fiber.entry` 路径。
 - **未验证**：界面视觉（footer 位置、浮层尺寸/按钮）需刷新后人工看一眼；数据请求的认证阻塞已随匿名路由解除。

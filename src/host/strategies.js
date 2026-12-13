@@ -1,10 +1,10 @@
 // Per-domain download strategies.
 //
-// "How many connections" is a property of the site, not of the tool: EX/H@H
-// refuses more than ~4–6 parallel ranges, ordinary mirrors saturate at 16, and
-// one-shot archive links must never change route mid-download. The table lives
-// in `strategies.json` beside the queue so it can be edited from the settings
-// page (or by hand) without touching the plugin.
+// "How many connections" is a property of the site, not of the tool: some hosts
+// reject high parallelism, ordinary mirrors saturate at 16, and one-shot links
+// must never change route mid-download. The table lives in `strategies.json`
+// beside the queue so it can be edited from the settings page (or by hand)
+// without touching the plugin.
 
 import path from 'node:path'
 import { clamp, hostnameOf, num, readJson, writeJsonAtomic } from './util.js'
@@ -18,7 +18,7 @@ const LIMITS = {
   maxMinutes: [0, 600],
 }
 
-/** The shipped table: a conservative default plus the verified EX special case. */
+/** The shipped table: a conservative global default, no site-specific entries. */
 export const DEFAULT_STRATEGIES = {
   version: 1,
   default: {
@@ -31,44 +31,7 @@ export const DEFAULT_STRATEGIES = {
     maxAttempts: 3,
     maxMinutes: 60,
   },
-  hosts: [
-    {
-      match: 'hath.network',
-      label: 'EX / H@H',
-      requiresReservation: true,
-      connections: 10,
-      minConnections: 2,
-      proxy: 'fixed',
-      slowThresholdKbps: 200,
-      slowGraceSec: 90,
-      maxAttempts: 1,
-      maxMinutes: 0,
-      referer: 'https://exhentai.org/',
-      note: '实测 10 连接最优（5→10 约 +25%，16 无收益）；一次性链接，失败不重下、不换节点',
-    },
-    {
-      match: 'exhentai.org',
-      label: 'EX 画廊',
-      requiresReservation: true,
-      connections: 10,
-      minConnections: 2,
-      proxy: 'fixed',
-      slowThresholdKbps: 200,
-      slowGraceSec: 90,
-      maxAttempts: 1,
-      maxMinutes: 0,
-      referer: 'https://exhentai.org/',
-      note: '同上；归档链接按 IP 计费',
-    },
-    {
-      match: 'downloadmirror.intel.com',
-      label: 'Intel 镜像',
-      connections: 16,
-      minConnections: 2,
-      proxy: 'auto',
-      note: '支持 Range，多连接可跑满',
-    },
-  ],
+  hosts: [],
 }
 
 const PROXY_MODES = new Set(['auto', 'direct', 'fixed'])
@@ -163,7 +126,7 @@ export function saveStrategies(dir, incoming) {
 }
 
 /**
- * Longest suffix wins (`a.b.hath.network` matches `hath.network`), then the
+ * Longest suffix wins (`a.b.example.com` matches `example.com`), then the
  * default. Returns the merged, ready-to-run parameters plus which rule matched.
  */
 export function matchStrategy(table, url) {

@@ -55,7 +55,7 @@ github:najizhimo/dsh-magikarp-download
 
 下方是**按域名的策略表**：域名后缀、连接数、代理、备注，附该域名最近实测（次数、平均 MB/s、最近退出码）。
 字段含义、匹配规则、加站点的配方与踩坑：**[docs/STRATEGIES.zh.md](docs/STRATEGIES.zh.md)**（改策略前先读那一页）。
-后缀最长命中；EX/H@H 预置 10 连接 + 固定代理 + 不重试（`requiresReservation`：一次性链接不排队，插件自动占位）。
+后缀最长命中；默认表只带全局默认，站点特例按需添加。`requiresReservation` 表示一次性链接：不排队，插件自动占位。
 
 ## 给模型的工具
 
@@ -66,8 +66,8 @@ github:najizhimo/dsh-magikarp-download
 | `download_cancel` | 取消（杀进程树） |
 | `download_acquire` | 可选：先占“立即执行位”再取链接（token 120s 过期）。域名策略带 `requiresReservation` 时插件会自己占位，调用方不必先调它 |
 
-技能里原来 `spawn(pwsh, fastdl…)` 的地方，改成 `download_acquire` + `download_submit(wait)` 即可；
-`singleShot: true` 的任务不重试、不换代理（EX 归档链接按 IP 计费，换节点等于作废）。
+外部脚本原来自己起下载进程的地方，改成 `download_acquire` + `download_submit(wait)` 即可；
+`singleShot: true` 的任务不重试、不换代理（一次性链接通常按 IP 计费，换节点等于作废）。
 
 ## HTTP（同源，不开新端口）
 
@@ -112,18 +112,17 @@ DSH 重启：`queued` 继续，`running` 标记 `failed(interrupted)` 等人一�
 | | chunk（默认） | fastdl |
 |---|---|---|
 | 分块 | 8 MB 一块（`chunkMb` 可调），**谁下完谁领下一块** | 固定等长 N 份 |
-| 慢 peer | 单块连续 15 秒低于 `slowThresholdKbps` → **掐掉重连并从断点续传**（`.resume` 临时文件，失败也不丢已下字节） | 独占一份（600 MB ÷ 5 = 120 MB 尾巴），只能硬等 |
+| 慢 peer | 单块连续 15 秒低于 `slowThresholdKbps` → **掐掉重连并从断点续传**（`.resume` 临时文件，失败也不丢已下字节） | 独占一整段长尾巴，只能硬等 |
 | 分块重试 | 保留已下载字节续传，不重下整块 | 该分段重取 |
 | 传输 | 同一个 `curl.exe`、同样的代理/头/cookie | 同左 |
 | 整包看门狗 | 5 秒窗口速度低于阈值持续 `slowGraceSec` → 退出码 5；**只剩最后一块时宽限放宽到 ≥240 秒**，避免 99% 被杀后整包重下 | 同阈值（脚本内实现） |
-| 错误页防护 | curl 退出 0 但字节数不符 = 拿到 H@H 的 200 错误页（如 `You cannot have any more simultaneous downloads.`，约 48 B）→ **丢弃该块重下**，绝不当作断点续传拼进成品 | 无（旧引擎会把 48 B 拼进分片） |
+| 错误页防护 | curl 退出 0 但字节数不符 = 拿到几十字节的 200 错误页而非文件内容 → **丢弃该块重下**，绝不当作断点续传拼进成品 | 无（旧引擎会把错误页拼进分片） |
 | 续传越界守卫 | 续传请求拿回整包（200 而非 206）时，`.resume` 大于剩余字节 → **丢弃该块重下**；part 超长同样丢弃，绝不把整包追加进分块 | 无 |
 | 不限时 | `maxMinutes: 0` = 整包不设总时限；单块仍有 30 分钟兜底、看门狗照常 | 同语义 |
 | 服务器忽略 Range | 立即失败（`range-unsupported`），不会把整包下一遍 | 同左（分片大小不符） |
 
-为什么换：2026-11-28 EX 实测，固定等长分段时多个画廊「前段 5–13 MB/s、尾段 0.1–0.3 MB/s」，
-642.9 MB 的 `3797324` 卡在 73% 被人工取消。换成动态分块 + 断点续传后同一画廊 643 MB / 81 块 / 350 秒下完，
-尾段仍在 1.3–3.3 MB/s，过程中 4 个分块各失败一次（curl 56/52）也都只重取了 8 MB。
+为什么换：固定等长分段会把整个文件切成少数几大段，慢 peer 独占一段长尾巴，整包速度被它拖住。
+动态分块 + 断点续传把慢连接的影响限制在一个小块内，失败也只重取该块。
 
 `engine: fastdl` 保留为回退（脚本出问题、或站点行为怪异时）；回退脚本随包内置在 `vendor\fastdl.ps1`，
 只改了默认 `-StateFile` 与注释，下载逻辑没有改动。
@@ -171,7 +170,7 @@ dsh-magikarp-download/
 | 工具列表里没有 `download_*` | `logs\plugin.log` 有 `注册工具 … 失败` | 看报错；VERSION 3 起工具用标准 JSON Schema 定义 |
 | 任务一直 `queued` | `/state` 里 `counts.running` 已等于 `maxConcurrent` | 调大并发，或等前面的跑完 |
 | `failed / interrupted` | DSH 重启时该任务正在跑 | 面板里点“重试” |
-| `failed / slow` | 看门狗触发 | 检查代理；EX 站点别再提高连接数 |
+| `failed / slow` | 看门狗触发 | 检查代理；站点限并发时不要再提高连接数 |
 | 取消后 `%TEMP%\fastdl-*` 还在 | fastdl 只在正常结束才删分片 | 插件启动时清 >24h 的；也可手动删 |
 | 改了 `client.js` 没变化 | 插槽还是旧组件 | F5 |
 | 改了 Host 没变化 | 路由/工具行为没变 | 停用再启用插件 |

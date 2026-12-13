@@ -22,7 +22,7 @@ import { registerTools } from './tools.js'
 import { DEFAULT_STRATEGIES, loadStrategies, saveStrategies } from './strategies.js'
 import { clamp, ensureDir, localIso, num, writeJsonAtomic } from './util.js'
 
-const VERSION = '3.0.2'
+const VERSION = '3.0.3'
 
 function localRoot() {
   const local = process.env.LOCALAPPDATA ?? path.join(os.homedir(), 'AppData', 'Local')

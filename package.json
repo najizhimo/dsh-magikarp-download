@@ -1,6 +1,6 @@
 {
   "name": "dsh-magikarp-download",
-  "version": "3.0.2",
+  "version": "3.0.3",
   "private": false,
   "license": "GPL-3.0-only",
   "description": "dsh-magikarp-download: DSH 的下载管理器——队列、并发、按域名策略、取消/重试、日志、download_* 工具，以及侧边栏底部一行读数。",

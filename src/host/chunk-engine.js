@@ -1,9 +1,8 @@
 // Chunked download engine: curl carries the bytes, this module owns the plan.
 //
-// Why not fastdl's fixed equal ranges: a 5-way split of a 600 MB archive gives
-// each peer a 120 MB slice, so the slowest peer holds a 120 MB tail all by
-// itself and the transfer ends at that peer's speed (2026-11-28: EX galleries
-// fell from 5–13 MB/s to 0.1–0.3 MB/s in the last few percent).
+// Why not fastdl's fixed equal ranges: a 5-way split gives each worker one large
+// slice, so the slowest peer holds its whole tail by itself and the transfer
+// ends at that peer's speed.
 //
 // Here the file is cut into many small chunks (default 8 MB); every worker pulls
 // the next unclaimed chunk, so a slow connection only costs one chunk. Same curl
@@ -370,8 +369,8 @@ export async function runChunked(job, effective, { tempRoot, logFile, control, l
         return
       }
       log(`chunk ${chunk.index}: 第 ${attempt + 1} 次失败（exit ${code}, ${size}/${expected} B）`)
-      // exit 0 但大小不符：拿到的是错误响应（H@H 并发上限会返回 "You cannot have any more
-      // simultaneous downloads." 这类 200 错误页），不能当断点续传，丢弃残缺数据整块重下。
+      // exit 0 但大小不符：拿到的是几十字节的 200 错误页（如站点并发超限），
+      // 不能当断点续传，丢弃残缺数据整块重下。
       if (code === 0) {
         try { fs.rmSync(partPath, { force: true }) } catch (e) {}
         try { fs.rmSync(partPath + '.resume', { force: true }) } catch (e) {}

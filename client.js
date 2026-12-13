@@ -864,7 +864,7 @@ window.__ModuleLoader__.load({
 
         h('div', { key: 'strategies', style: { display: 'flex', flexDirection: 'column', gap: 8 } },
           h('p', { style: { ...labelStyle, fontSize: 13 } }, '按域名的下载策略'),
-          h('p', { style: hintStyle }, '后缀最长命中；连接数是站点特性，不是全局偏好。EX/H@H 实测 10 连接最优（5→10 约 +25%，16 无收益）且固定走代理；勾「占位」表示一次性链接，插件强制立即执行。'),
+          h('p', { style: hintStyle }, '后缀最长命中；连接数是站点特性，不是全局偏好，按实测结果逐站填写。勾「占位」表示一次性链接，插件强制立即执行。'),
           rows === null ? null : h('div', { style: { display: 'flex', flexDirection: 'column', gap: 8 } },
             ...rows.map((row, index) => h('div', {
               key: `${row.match}-${index}`,
@@ -881,7 +881,7 @@ window.__ModuleLoader__.load({
               h('input', {
                 value: row.match,
                 spellCheck: false,
-                placeholder: 'hath.network',
+                placeholder: 'example.com',
                 onChange: (event) => updateRow(index, { match: event.target.value }),
                 style: inputStyle,
               }),
