@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "dsh-magikarp-download",
+    "description": "DSH 的下载管理器：队列、并发、按域名的下载策略、取消与重试、日志、给模型的 download_* 工具，以及左侧边栏底部一行读数（空闲时显示最近一次完成时间）。默认使用插件内的动态分块引擎，回退脚本 fastdl.ps1 随包内置；旧的 downloads\\current.json 已废弃删除。",
+    "detail": "docs/DETAIL.zh.md"
+  }
+}

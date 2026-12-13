@@ -1,0 +1,22 @@
+# Host row for dsh-magikarp-download.
+#
+# The Host half owns the download queue and registers one prefix route on the
+# DSH Web server (same origin, no extra listener):
+#   GET    /dsh-magikarp-download/state        snapshot for the sidebar and tools
+#   GET    /dsh-magikarp-download/jobs         same payload, explicit name
+#   POST   /dsh-magikarp-download/jobs         submit { url, outFile?, ... }
+#   POST   /dsh-magikarp-download/jobs/:id/cancel|retry
+#   DELETE /dsh-magikarp-download/jobs/:id
+#   POST   /dsh-magikarp-download/jobs/clear-finished   drop finished history
+#   GET    /dsh-magikarp-download/jobs/:id/log?tail=200
+#   POST   /dsh-magikarp-download/acquire      reserve an immediate slot
+#   GET/POST /dsh-magikarp-download/strategies per-domain table
+#   POST   /dsh-magikarp-download/config       write volatile settings
+#
+# It also registers the download_submit / download_status / download_cancel /
+# download_acquire tools. The default engine is the in-process chunked one; the
+# vendored fastdl.ps1 remains the fallback (engine=fastdl), and each fastdl attempt
+# gets its own -StateFile under %LOCALAPPDATA%\dsh\dsh-magikarp-download\jobs\.
+- insert:
+    - id: dsh-magikarp-download
+      name: 'dsh-magikarp-download'

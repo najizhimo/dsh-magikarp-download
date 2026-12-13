@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "dsh-magikarp-download",
+    "description": "The download manager for DSH: queue, concurrency, per-domain strategies, cancel/retry, logs, the download_* tools for the agent, and one compact line at the foot of the left sidebar (it stays visible when idle and shows when the last job finished). Defaults to the in-process chunk engine; a vendored fastdl.ps1 remains the fallback. The old downloads\\current.json has been retired.",
+    "detail": "docs/DETAIL.md"
+  }
+}

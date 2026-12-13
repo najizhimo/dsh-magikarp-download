@@ -1,0 +1,56 @@
+{
+  "name": "dsh-magikarp-download",
+  "version": "3.0.2",
+  "private": false,
+  "license": "GPL-3.0-only",
+  "description": "dsh-magikarp-download: DSH 的下载管理器——队列、并发、按域名策略、取消/重试、日志、download_* 工具，以及侧边栏底部一行读数。",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/najizhimo/dsh-magikarp-download.git"
+  },
+  "homepage": "https://github.com/najizhimo/dsh-magikarp-download#readme",
+  "bugs": {
+    "url": "https://github.com/najizhimo/dsh-magikarp-download/issues"
+  },
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.png",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "src",
+    "vendor",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs/DESIGN.zh.md",
+    "docs/STRATEGIES.zh.md",
+    "docs/DETAIL.md",
+    "docs/DETAIL.zh.md",
+    "docs/preview.svg",
+    "icon.png",
+    "LICENSE",
+    "README.md"
+  ],
+  "icon": "./icon.png",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true
+    }
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "3.19.0"
+  },
+  "engines": {
+    "dsh": "^0.3.0-rc.1"
+  }
+}
